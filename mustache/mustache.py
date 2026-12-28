@@ -415,9 +415,10 @@ def read_cooler(f, distance_in_bp, chr1, chr2, cooler_balance):
     val = []
     ###########################
     if chr1 == chr2:
-        # try:
-        # normVec = clr.bins()['weight'].fetch(chr1)
-        # result = clr.matrix(balance=True,sparse=True).fetch(chr1)#as_pixels=True, join=True
+        xs, ys, vs = [], [], []
+        prev_start_px = -1
+        prev_end_px = -1
+        max_dist_px = distance_in_bp / res
         while start < CHRM_SIZE:
             print(int(start), int(end))
             if not cooler_balance:
@@ -425,8 +426,8 @@ def read_cooler(f, distance_in_bp, chr1, chr2, cooler_balance):
             else:
                 temp = clr.matrix(balance=cooler_balance, sparse=True).fetch((chr1, int(start), int(end)))
             temp = sparse.triu(temp)
-            np.nan_to_num(temp, copy=False, nan=0, posinf=0, neginf=0)
             start_in_px = int(start / res)
+            end_in_px = start_in_px + temp.shape[0]
             if len(temp.row) == 0:
                 start = min(start + CHUNK_SIZE * res - distance_in_bp, CHRM_SIZE)
                 if end == CHRM_SIZE - 1:
@@ -435,35 +436,31 @@ def read_cooler(f, distance_in_bp, chr1, chr2, cooler_balance):
                     end = min(end + CHUNK_SIZE * res - distance_in_bp, CHRM_SIZE - 1)
                 continue
 
-            if result == []:
-                result += [list(start_in_px + temp.row), list(start_in_px + temp.col), list(temp.data)]
-                prev_block = set(
-                    [(x, y, v) for x, y, v in zip(start_in_px + temp.row, start_in_px + temp.col, temp.data)])
-            else:
-                cur_block = set(
-                    [(x, y, v) for x, y, v in zip(start_in_px + temp.row, start_in_px + temp.col, temp.data)])
-                to_add_list = list(cur_block - prev_block)
-                del prev_block
-                result[0] += [x[0] for x in to_add_list]
-                result[1] += [x[1] for x in to_add_list]
-                result[2] += [x[2] for x in to_add_list]
-                prev_block = cur_block
-                del cur_block
+            r = start_in_px + temp.row
+            c = start_in_px + temp.col
+            d = temp.data
+            keep = np.isfinite(d) & (d > 0) & ((c - r) <= max_dist_px)
+            if prev_end_px > 0:
+                keep &= ~((r >= prev_start_px) & (r < prev_end_px) & (c >= prev_start_px) & (c < prev_end_px))
+            if keep.any():
+                xs.append(r[keep])
+                ys.append(c[keep])
+                vs.append(d[keep])
+            prev_start_px = start_in_px
+            prev_end_px = end_in_px
 
             start = min(start + CHUNK_SIZE * res - distance_in_bp, CHRM_SIZE)
             if end == CHRM_SIZE - 1:
                 break
             else:
                 end = min(end + CHUNK_SIZE * res - distance_in_bp, CHRM_SIZE - 1)
-                # except:
-        # raise NameError('Reading from the file failed!')
-        if len(result) == 0:
+        if not xs:
             print(f'There is no contact in chrmosome {chr1} to work on.')
             return [], [], [], res
 
-        x = np.array(result[0])
-        y = np.array(result[1])
-        val = np.array(result[2])
+        x = np.concatenate(xs)
+        y = np.concatenate(ys)
+        val = np.concatenate(vs)
     else:
 
         result = clr.matrix(balance=True, sparse=True).fetch(chr1, chr2)
@@ -514,8 +511,11 @@ def read_mcooler(f, distance_in_bp, chr1, chr2, res, cooler_balance):
     val = []
 
     if chr1 == chr2:
+        xs, ys, vs = [], [], []
+        prev_start_px = -1
+        prev_end_px = -1
+        max_dist_px = distance_in_bp / res
         try:
-            # result = clr.matrix(balance=True,sparse=True).fetch(chr1)#as_pixels=True, join=True
             while start < CHRM_SIZE:
                 print(int(start), int(end))
                 if not cooler_balance:
@@ -523,32 +523,28 @@ def read_mcooler(f, distance_in_bp, chr1, chr2, res, cooler_balance):
                 else:
                     temp = clr.matrix(balance=cooler_balance, sparse=True).fetch((chr1, int(start), int(end)))
                 temp = sparse.triu(temp)
-                np.nan_to_num(temp, copy=False, nan=0, posinf=0, neginf=0)
                 start_in_px = int(start / res)
+                end_in_px = start_in_px + temp.shape[0]
                 if len(temp.row) == 0:
                     start = min(start + CHUNK_SIZE * res - distance_in_bp, CHRM_SIZE)
                     if end == CHRM_SIZE - 1:
                         break
                     else:
                         end = min(end + CHUNK_SIZE * res - distance_in_bp, CHRM_SIZE - 1)
-
                     continue
 
-                if result == []:
-                    result += [list(start_in_px + temp.row), list(start_in_px + temp.col), list(temp.data)]
-                    prev_block = set(
-                        [(x, y, v) for x, y, v in zip(start_in_px + temp.row, start_in_px + temp.col, temp.data)])
-                    # print('result==[]')
-                else:
-                    cur_block = set(
-                        [(x, y, v) for x, y, v in zip(start_in_px + temp.row, start_in_px + temp.col, temp.data)])
-                    to_add_list = list(cur_block - prev_block)
-                    del prev_block
-                    result[0] += [x[0] for x in to_add_list]
-                    result[1] += [x[1] for x in to_add_list]
-                    result[2] += [x[2] for x in to_add_list]
-                    prev_block = cur_block
-                    del cur_block
+                r = start_in_px + temp.row
+                c = start_in_px + temp.col
+                d = temp.data
+                keep = np.isfinite(d) & (d > 0) & ((c - r) <= max_dist_px)
+                if prev_end_px > 0:
+                    keep &= ~((r >= prev_start_px) & (r < prev_end_px) & (c >= prev_start_px) & (c < prev_end_px))
+                if keep.any():
+                    xs.append(r[keep])
+                    ys.append(c[keep])
+                    vs.append(d[keep])
+                prev_start_px = start_in_px
+                prev_end_px = end_in_px
 
                 start = min(start + CHUNK_SIZE * res - distance_in_bp, CHRM_SIZE)
                 if end == CHRM_SIZE - 1:
@@ -558,13 +554,13 @@ def read_mcooler(f, distance_in_bp, chr1, chr2, res, cooler_balance):
         except:
             raise NameError('Reading from the file failed!')
 
-        if len(result) == 0:
+        if not xs:
             print(f'There is no contact in chrmosome {chr1} to work on.')
             return [], [], []
 
-        x = np.array(result[0])
-        y = np.array(result[1])
-        val = np.array(result[2])
+        x = np.concatenate(xs)
+        y = np.concatenate(ys)
+        val = np.concatenate(vs)
     else:
         result = clr.matrix(balance=True, sparse=True).fetch(chr1, chr2)
         result = sparse.triu(result)
@@ -619,8 +615,25 @@ def get_diags(map):
     return means, stds
 
 
+def _box_sum_same(arr, k, dtype=np.float64):
+    """O(N) prefix-sum equivalent of np.convolve(arr, np.ones(k), mode='same')."""
+    L = arr.size
+    if L == 0:
+        return np.empty(0, dtype=dtype)
+    if L < k:
+        return np.convolve(arr, np.ones(k, dtype=dtype), mode='same')
+    cs = np.empty(L + 1, dtype=dtype)
+    cs[0] = 0
+    np.cumsum(arr, dtype=dtype, out=cs[1:])
+    idx = np.arange(L)
+    off = (k - 1) // 2
+    hi = np.minimum(idx + off + 1, L)
+    lo = np.maximum(idx + off + 1 - k, 0)
+    return cs[hi] - cs[lo]
+
+
 def normalize_sparse(x, y, v, resolution, distance_in_px):
-    n = max(max(x), max(y)) + 1
+    n = int(max(np.max(x), np.max(y))) + 1
 
     # distance_in_px = min(distance_in_px, n)
     pval_weights = []
@@ -629,60 +642,94 @@ def normalize_sparse(x, y, v, resolution, distance_in_px):
         with warnings.catch_warnings():
             warnings.simplefilter('ignore', category=RuntimeWarning)
             filter_size = int(2000000 / resolution)
-            for d in range(2 + distance_in_px):
-                indices = distances == d
-                vals = np.zeros(n - d)
-                vals[x[indices]] = v[indices] + 0.001
-                if vals.size == 0:
+            max_d = 2 + distance_in_px
+            in_range = np.flatnonzero(distances < max_d)
+            d_in = distances[in_range]
+            order = np.argsort(d_in, kind='mergesort')
+            sorted_idx = in_range[order]
+            counts_d = np.bincount(d_in[order], minlength=max_d)
+            ends_d = np.cumsum(counts_d)
+            starts_d = ends_d - counts_d
+
+            vals = np.zeros(n, dtype=np.float64)
+            nz_mask = np.zeros(n, dtype=np.int64)
+            for d in range(max_d):
+                L = n - d
+                if L <= 0:
                     continue
-                std = np.std(v[indices])
-                mean = np.mean(v[indices])
+                indices = sorted_idx[starts_d[d]:ends_d[d]]
+                if indices.size == 0:
+                    pval_weights.append(1.0)
+                    continue
+                xd = x[indices]
+                vd = v[indices]
+                std = float(np.std(vd))
+                mean = float(np.mean(vd))
                 if math.isnan(mean):
-                    mean = 0
+                    mean = 0.0
                 if math.isnan(std):
-                    std = 1
+                    std = 1.0
 
-                kernel = np.ones(filter_size)
-                counts = np.convolve(vals != 0, kernel, mode='same')
+                vd_shift = vd + 0.001
+                vals_d = vals[:L]
+                nz_d = nz_mask[:L]
+                vals_d[xd] = vd_shift
+                nz_d[xd] = 1
 
-                s = np.convolve(vals, kernel, mode='same')
-                s2 = np.convolve(vals ** 2, kernel, mode='same')
-                local_var = (s2 - s ** 2 / counts) / (counts - 1)
+                counts = _box_sum_same(nz_d, filter_size, dtype=np.int64)
+                s = _box_sum_same(vals_d, filter_size, dtype=np.float64)
+                vals_d[xd] = vd_shift * vd_shift
+                s2 = _box_sum_same(vals_d, filter_size, dtype=np.float64)
 
-                std2 = std ** 2
-                np.nan_to_num(local_var, copy=False,
-                              neginf=std2, posinf=std2, nan=std2)
+                # Clear only touched entries for next diagonal (O(nnz_d) instead of O(n))
+                vals_d[xd] = 0.0
+                nz_d[xd] = 0
 
-                local_mean = s / counts
-                local_mean[counts < 30] = mean
-                local_var[counts < 30] = std2
+                c_xd = counts[xd].astype(np.float64)
+                s_xd = s[xd]
+                s2_xd = s2[xd]
+                local_var = (s2_xd - (s_xd * s_xd) / c_xd) / (c_xd - 1.0)
+                std2 = std * std
+                np.nan_to_num(local_var, copy=False, neginf=std2, posinf=std2, nan=std2)
 
-                np.nan_to_num(local_mean, copy=False,
-                              neginf=mean, posinf=mean, nan=mean)
+                local_mean = s_xd / c_xd
+                low = c_xd < 30
+                local_mean[low] = mean
+                local_var[low] = std2
+                np.nan_to_num(local_mean, copy=False, neginf=mean, posinf=mean, nan=mean)
 
                 local_std = np.sqrt(local_var)
-                vals[x[indices]] -= local_mean[x[indices]]
-                vals[x[indices]] /= local_std[x[indices]]
-                np.nan_to_num(vals, copy=False, nan=0, posinf=0, neginf=0)
-                vals = vals * (1 + math.log(1 + mean, 30))
-                pval_weights += [1 + math.log(1 + mean, 30)]
-                v[indices] = vals[x[indices]]
+                normed = (vd_shift - local_mean) / local_std
+                np.nan_to_num(normed, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+                w = 1.0 + math.log(1.0 + mean, 30)
+                pval_weights.append(w)
+                v[indices] = normed * w
     else:
         with warnings.catch_warnings():
             warnings.simplefilter('ignore', category=RuntimeWarning)
             np.nan_to_num(v, copy=False, neginf=0, posinf=0, nan=0)
             distance_in_px = min(distance_in_px, n)
+            in_range = np.flatnonzero(distances < distance_in_px)
+            d_in = distances[in_range]
+            order = np.argsort(d_in, kind='mergesort')
+            sorted_idx = in_range[order]
+            counts_d = np.bincount(d_in[order], minlength=distance_in_px)
+            ends_d = np.cumsum(counts_d)
+            starts_d = ends_d - counts_d
             for d in range(distance_in_px):
-                indices = distances == d
-                std = np.std(v[indices])
-                mean = np.mean(v[indices])
+                indices = sorted_idx[starts_d[d]:ends_d[d]]
+                if indices.size == 0:
+                    continue
+                vd = v[indices]
+                std = np.std(vd)
+                mean = np.mean(vd)
                 if math.isnan(mean):
                     mean = 0
                 if math.isnan(std):
                     std = 1
-                # print(std)
-                v[indices] = (v[indices] - mean) / std
-                np.nan_to_num(v, copy=False, nan=0, posinf=0, neginf=0)
+                res_d = (vd - mean) / std
+                np.nan_to_num(res_d, copy=False, nan=0, posinf=0, neginf=0)
+                v[indices] = res_d
     return pval_weights
 
 
@@ -694,20 +741,37 @@ def inter_normalize_map(vals):
     np.nan_to_num(cmap, copy=False, nan=0, posinf=0, neginf=0)
 
 
+def _max_filter_3x3_constant(a):
+    """Separable 3x3 max filter with mode='constant', cval=0.0 (bit-exact to scipy.ndimage.maximum_filter)."""
+    tmp = np.empty_like(a)
+    np.maximum(a[:, :-1], a[:, 1:], out=tmp[:, :-1])
+    tmp[:, -1] = np.maximum(a[:, -1], 0.0)
+    np.maximum(tmp[:, 1:], a[:, :-1], out=tmp[:, 1:])
+    np.maximum(tmp[:, 0], 0.0, out=tmp[:, 0])
+    out = np.empty_like(a)
+    np.maximum(tmp[:-1, :], tmp[1:, :], out=out[:-1, :])
+    out[-1, :] = np.maximum(tmp[-1, :], 0.0)
+    np.maximum(out[1:, :], tmp[:-1, :], out=out[1:, :])
+    np.maximum(out[0, :], 0.0, out=out[0, :])
+    return out
+
+
 def mustache(c, chromosome, chromosome2, res, pval_weights, start, end, mask_size, distance_in_px, octave_values, st,
              pt):
-    nz = np.logical_and(c != 0, np.triu(c, 4))
-    nz_temp = np.logical_and.reduce((c != 0, np.triu(c, 4) > 0, np.tril(c, distance_in_px) > 0))
-    if np.sum(nz) < 50:
+    nz = c != 0
+    nz[np.tril_indices_from(nz, 3)] = False
+    nz_r, nz_c = np.nonzero(nz)
+    n_nz = nz_r.size
+    if n_nz < 50:
         return []
     c[np.tril_indices_from(c, 4)] = 2
 
     if chromosome == chromosome2:
         c[np.triu_indices_from(c, k=(distance_in_px + 1))] = 2
 
-    pAll = np.ones_like(c[nz]) * 2
-    Scales = np.ones_like(pAll)
-    vAll = np.zeros_like(pAll)
+    pAll = np.full(n_nz, 2.0, dtype=c.dtype)
+    Scales = np.ones(n_nz, dtype=c.dtype)
+    vAll = np.zeros(n_nz, dtype=c.dtype)
     s = 10
     # curr_filter = 1
     scales = {}
@@ -737,10 +801,12 @@ def mustache(c, chromosome, chromosome2, res, pval_weights, start, end, mask_siz
         # Lp = Gp - Gc
         Lc = Gc - Gn
 
-        locMaxP = maximum_filter(
-            Lp, footprint=np.ones((3, 3)), mode='constant')
-        locMaxC = maximum_filter(
-            Lc, footprint=np.ones((3, 3)), mode='constant')
+        locMaxP = _max_filter_3x3_constant(Lp)
+        locMaxC = _max_filter_3x3_constant(Lc)
+        Lp_nz = Lp[nz_r, nz_c]
+        Lc_nz = Lc[nz_r, nz_c]
+        locMaxP_nz = locMaxP[nz_r, nz_c]
+        locMaxC_nz = locMaxC[nz_r, nz_c]
         for i in range(3, s + 2):
             # curr_filter += 1
             Gc = Gn
@@ -752,24 +818,32 @@ def mustache(c, chromosome, chromosome2, res, pval_weights, start, end, mask_siz
             scales[o][i + 1] = sigma
 
             Ln = Gc - Gn
-            dist_params = expon.fit(np.abs(Lc[nz]))
-            pval = 1 - expon.cdf(np.abs(Lc[nz]), *dist_params)
-            locMaxN = maximum_filter(
-                Ln, footprint=np.ones((3, 3)), mode='constant')
+            locMaxN = _max_filter_3x3_constant(Ln)
+            Ln_nz = Ln[nz_r, nz_c]
+            locMaxN_nz = locMaxN[nz_r, nz_c]
 
-            willUpdate = np.logical_and \
-                .reduce((Lc[nz] > vAll, Lc[nz] == locMaxC[nz],
-                         np.logical_or(Lp[nz] == locMaxP[nz],
-                                       Ln[nz] == locMaxN[nz]),
-                         Lc[nz] > locMaxP[nz],
-                         Lc[nz] > locMaxN[nz]))
-            vAll[willUpdate] = Lc[nz][willUpdate]
-            Scales[willUpdate] = scales[o][i]
-            pAll[willUpdate] = pval[willUpdate]
+            willUpdate = (
+                (Lc_nz > vAll)
+                & (Lc_nz == locMaxC_nz)
+                & ((Lp_nz == locMaxP_nz) | (Ln_nz == locMaxN_nz))
+                & (Lc_nz > locMaxP_nz)
+                & (Lc_nz > locMaxN_nz)
+            )
+            if willUpdate.any():
+                abs_lc = np.abs(Lc_nz)
+                loc = float(np.min(abs_lc))
+                scale = float(np.mean(abs_lc) - loc)
+                vAll[willUpdate] = Lc_nz[willUpdate]
+                Scales[willUpdate] = scales[o][i]
+                pAll[willUpdate] = 1.0 - expon.cdf(abs_lc[willUpdate], loc, scale)
             Lp = Lc
             Lc = Ln
             locMaxP = locMaxC
             locMaxC = locMaxN
+            Lp_nz = Lc_nz
+            Lc_nz = Ln_nz
+            locMaxP_nz = locMaxC_nz
+            locMaxC_nz = locMaxN_nz
 
     pFound = pAll != 2
     if len(pFound) < 10000:
@@ -778,74 +852,104 @@ def mustache(c, chromosome, chromosome2, res, pval_weights, start, end, mask_siz
     _, pCorrect, _, _ = multipletests(pAll[pFound], method='fdr_bh')
     pAll[pFound] = pCorrect
 
-    #################
-    # o = np.ones_like(c)
-    # o[nz] = pAll
-    # x, y = np.where(nz_temp)
-    # o[x,y]*=np.array(pval_weights)[y-x]
-    # o[x,y]/=10
-    # pAll = o[nz]
-    #################
     o = np.ones_like(c)
-    o[nz] = pAll
-    sig_count = np.sum(o < pt)  # change
-    x, y = np.unravel_index(np.argsort(o.ravel()), o.shape)
+    o[nz_r, nz_c] = pAll
     so = np.ones_like(c)
-    so[nz] = Scales
+    so[nz_r, nz_c] = Scales
 
-    x = x[:sig_count]
-    y = y[:sig_count]
+    sx, sy = np.where(o < pt)
+    if sx.size == 0:
+        return []
+    order = np.argsort(o[sx, sy], kind='mergesort')
+    x = sx[order]
+    y = sy[order]
     xyScales = so[x, y]
 
-    nonsparse = x != 0
-    for i in range(len(xyScales)):
-        s = math.ceil(xyScales[i])
-        c1 = np.sum(nz[x[i] - s:x[i] + s + 1, y[i] - s:y[i] + s + 1]) / \
-             ((2 * s + 1) ** 2)
-        s = 2 * s
-        c2 = np.sum(nz[x[i] - s:x[i] + s + 1, y[i] - s:y[i] + s + 1]) / \
-             ((2 * s + 1) ** 2)
-        if c1 < st or c2 < 0.6:
-            nonsparse[i] = False
+    # 2D summed-area table for O(1) sparsity checks per candidate pixel
+    h_dim, w_dim = nz.shape
+    sat = np.zeros((h_dim + 1, w_dim + 1), dtype=np.int32)
+    np.cumsum(nz, axis=0, dtype=np.int32, out=sat[1:, 1:])
+    np.cumsum(sat[1:, 1:], axis=1, dtype=np.int32, out=sat[1:, 1:])
+
+    s1 = np.ceil(xyScales).astype(np.intp)
+    r0 = x - s1
+    c0 = y - s1
+    r1 = np.minimum(x + s1 + 1, h_dim)
+    c1_idx = np.minimum(y + s1 + 1, w_dim)
+    valid1 = (r0 >= 0) & (c0 >= 0)
+    sum1 = np.zeros(x.size, dtype=np.int32)
+    if valid1.any():
+        vr0, vc0, vr1, vc1 = r0[valid1], c0[valid1], r1[valid1], c1_idx[valid1]
+        sum1[valid1] = sat[vr1, vc1] - sat[vr0, vc1] - sat[vr1, vc0] + sat[vr0, vc0]
+    c1 = sum1 / ((2 * s1 + 1) ** 2)
+
+    s2 = 2 * s1
+    r0_2 = x - s2
+    c0_2 = y - s2
+    r1_2 = np.minimum(x + s2 + 1, h_dim)
+    c1_2 = np.minimum(y + s2 + 1, w_dim)
+    valid2 = (r0_2 >= 0) & (c0_2 >= 0)
+    sum2 = np.zeros(x.size, dtype=np.int32)
+    if valid2.any():
+        vr0, vc0, vr1, vc1 = r0_2[valid2], c0_2[valid2], r1_2[valid2], c1_2[valid2]
+        sum2[valid2] = sat[vr1, vc1] - sat[vr0, vc1] - sat[vr1, vc0] + sat[vr0, vc0]
+    c2 = sum2 / ((2 * s2 + 1) ** 2)
+
+    nonsparse = (x != 0) & (c1 >= st) & (c2 >= 0.6)
     x = x[nonsparse]
     y = y[nonsparse]
 
     if len(x) == 0:
         return []
 
-    def nz_mean(vals):
-        return np.mean(vals[vals != 0])
-
-    def diag_mean(k, map):
-        return nz_mean(map[kth_diag_indices(map, k)])
-
     if chromosome == chromosome2:
-        means = np.vectorize(diag_mean, excluded=['map'])(k=y - x, map=c)
+        ks = y - x
+        uniq_k, inv_k = np.unique(ks, return_inverse=True)
+        uniq_means = np.empty(uniq_k.size, dtype=np.float64)
+        for idx_k, k in enumerate(uniq_k):
+            diag = c.diagonal(int(k))
+            diag_nz = diag[diag != 0]
+            uniq_means[idx_k] = np.mean(diag_nz) if diag_nz.size > 0 else np.nan
+        means = uniq_means[inv_k]
         passing_indices = c[x, y] > 2 * means  # change
         if len(passing_indices) == 0 or np.sum(passing_indices) == 0:
             return []
         x = x[passing_indices]
         y = y[passing_indices]
 
-    label_matrix = np.zeros((np.max(y) + 2, np.max(y) + 2), dtype=np.float32)
-    label_matrix[x, y] = o[x, y] + 1
-    label_matrix[x + 1, y] = 2
-    label_matrix[x + 1, y + 1] = 2
-    label_matrix[x, y + 1] = 2
-    label_matrix[x - 1, y] = 2
-    label_matrix[x - 1, y - 1] = 2
-    label_matrix[x, y - 1] = 2
-    label_matrix[x + 1, y - 1] = 2
-    label_matrix[x - 1, y + 1] = 2
+    label_matrix = np.zeros((np.max(y) + 2, np.max(y) + 2), dtype=np.int32)
+    label_matrix[x, y] = 1
+    label_matrix[x + 1, y] = 1
+    label_matrix[x + 1, y + 1] = 1
+    label_matrix[x, y + 1] = 1
+    label_matrix[x - 1, y] = 1
+    label_matrix[x - 1, y - 1] = 1
+    label_matrix[x, y - 1] = 1
+    label_matrix[x + 1, y - 1] = 1
+    label_matrix[x - 1, y + 1] = 1
     num_features = scipy_measurements.label(
         label_matrix, output=label_matrix, structure=np.ones((3, 3)))
 
     out = []
-    for label in range(1, num_features + 1):
-        indices = np.argwhere(label_matrix == label)
-        i = np.argmin(o[indices[:, 0], indices[:, 1]])
-        _x, _y = indices[i, 0], indices[i, 1]
-        out.append([_x + start, _y + start, o[_x, _y], so[_x, _y]])
+    if num_features > 0:
+        lx, ly = np.nonzero(label_matrix)
+        lbls = label_matrix[lx, ly]
+        # Stable sort preserves row-major tie-breaking identical to np.argwhere + np.argmin
+        lorder = np.argsort(lbls, kind='mergesort')
+        lx = lx[lorder]
+        ly = ly[lorder]
+        lbls = lbls[lorder]
+        ovals = o[lx, ly]
+        lcounts = np.bincount(lbls, minlength=num_features + 1)
+        lends = np.cumsum(lcounts)
+        lstarts = lends - lcounts
+        for label in range(1, num_features + 1):
+            s_i, e_i = int(lstarts[label]), int(lends[label])
+            if s_i == e_i:
+                continue
+            best = s_i + int(np.argmin(ovals[s_i:e_i]))
+            _x, _y = int(lx[best]), int(ly[best])
+            out.append([_x + start, _y + start, o[_x, _y], so[_x, _y]])
 
     return out
 
