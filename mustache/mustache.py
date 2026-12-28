@@ -11,14 +11,15 @@ from collections import defaultdict
 
 import pandas as pd
 import numpy as np
-import hicstraw
+try:
+    import hicstraw
+except ImportError:
+    hicstraw = None
 import cooler
 
 from scipy.stats import expon
-from scipy.ndimage import gaussian_filter
-from scipy.ndimage.filters import maximum_filter
+from scipy.ndimage import gaussian_filter, maximum_filter, label as ndimage_label
 from scipy.signal import convolve2d
-import scipy.ndimage.measurements as scipy_measurements
 from scipy import sparse
 
 from statsmodels.stats.multitest import multipletests
@@ -231,21 +232,21 @@ def read_bias(f, chromosome, res):
                         val = float(line[2])
                         if not np.isnan(val):
                             if val < 0.2:
-                                d[(float(line[1]) // res)] = np.Inf
+                                d[(float(line[1]) // res)] = np.inf
                             else:
                                 d[(float(line[1]) // res)] = val
                         else:
-                            d[(float(line[1]) // res)] = np.Inf
+                            d[(float(line[1]) // res)] = np.inf
 
                 elif len(line) == 1:
                     val = float(line[0])
                     if not np.isnan(val):
                         if val < 0.2:
-                            d[pos] = np.Inf
+                            d[pos] = np.inf
                         else:
                             d[pos] = val
                     else:
-                        d[pos] = np.Inf
+                        d[pos] = np.inf
 
         return d
     return False
@@ -304,6 +305,8 @@ def read_hic_file(f, norm_method, CHRM_SIZE, distance_in_bp, chr1, chr2, res):
     :param res: Resolution to extract information from
     :return: Numpy matrix of contact counts
     """
+    if hicstraw is None:
+        raise ImportError("hicstraw is required to read .hic files. Install it with `pip install hic-straw`.")
     if not CHRM_SIZE:
         hic = hicstraw.HiCFile(f)
         chromosomes = hic.getChromosomes()
@@ -389,7 +392,7 @@ def read_hic_file(f, norm_method, CHRM_SIZE, distance_in_bp, chr1, chr2, res):
         y = y[dist_f]
         val = val[dist_f]
 
-    if len(val > 0):
+    if np.any(val > 0):
         return x, y, val
     else:
         print(f'There is no contact in chrmosome {chr1} to work on.')
@@ -425,7 +428,7 @@ def read_cooler(f, distance_in_bp, chr1, chr2, cooler_balance):
             else:
                 temp = clr.matrix(balance=cooler_balance, sparse=True).fetch((chr1, int(start), int(end)))
             temp = sparse.triu(temp)
-            np.nan_to_num(temp, copy=False, nan=0, posinf=0, neginf=0)
+            np.nan_to_num(temp.data, copy=False, nan=0, posinf=0, neginf=0)
             start_in_px = int(start / res)
             if len(temp.row) == 0:
                 start = min(start + CHUNK_SIZE * res - distance_in_bp, CHRM_SIZE)
@@ -468,7 +471,7 @@ def read_cooler(f, distance_in_bp, chr1, chr2, cooler_balance):
 
         result = clr.matrix(balance=True, sparse=True).fetch(chr1, chr2)
         result = sparse.triu(result)
-        np.nan_to_num(result, copy=False, nan=0, posinf=0, neginf=0)
+        np.nan_to_num(result.data, copy=False, nan=0, posinf=0, neginf=0)
         x = result.row
         y = result.col
         val = result.data
@@ -486,7 +489,7 @@ def read_cooler(f, distance_in_bp, chr1, chr2, cooler_balance):
         y = y[dist_f]
         val = val[dist_f]
     # return np.array(x),np.array(y),np.array(val), res, normVec
-    if len(val > 0):
+    if np.any(val > 0):
         return np.array(x), np.array(y), np.array(val), res
     else:
         print(f'There is no contact in chrmosome {chr1} to work on.')
@@ -523,7 +526,7 @@ def read_mcooler(f, distance_in_bp, chr1, chr2, res, cooler_balance):
                 else:
                     temp = clr.matrix(balance=cooler_balance, sparse=True).fetch((chr1, int(start), int(end)))
                 temp = sparse.triu(temp)
-                np.nan_to_num(temp, copy=False, nan=0, posinf=0, neginf=0)
+                np.nan_to_num(temp.data, copy=False, nan=0, posinf=0, neginf=0)
                 start_in_px = int(start / res)
                 if len(temp.row) == 0:
                     start = min(start + CHUNK_SIZE * res - distance_in_bp, CHRM_SIZE)
@@ -568,7 +571,7 @@ def read_mcooler(f, distance_in_bp, chr1, chr2, res, cooler_balance):
     else:
         result = clr.matrix(balance=True, sparse=True).fetch(chr1, chr2)
         result = sparse.triu(result)
-        np.nan_to_num(result, copy=False, nan=0, posinf=0, neginf=0)
+        np.nan_to_num(result.data, copy=False, nan=0, posinf=0, neginf=0)
         x = result.row
         y = result.col
         val = result.data
@@ -585,7 +588,7 @@ def read_mcooler(f, distance_in_bp, chr1, chr2, res, cooler_balance):
         y = y[dist_f]
         val = val[dist_f]
 
-    if len(val > 0):
+    if np.any(val > 0):
         return np.array(x), np.array(y), np.array(val)
     else:
         print(f'There is no contact in chrmosome {chr1} to work on.')
@@ -695,7 +698,7 @@ def inter_normalize_map(vals):
 
 
 def mustache(c, chromosome, chromosome2, res, pval_weights, start, end, mask_size, distance_in_px, octave_values, st,
-             pt):
+             pt, s=10):
     nz = np.logical_and(c != 0, np.triu(c, 4))
     nz_temp = np.logical_and.reduce((c != 0, np.triu(c, 4) > 0, np.tril(c, distance_in_px) > 0))
     if np.sum(nz) < 50:
@@ -708,7 +711,6 @@ def mustache(c, chromosome, chromosome2, res, pval_weights, start, end, mask_siz
     pAll = np.ones_like(c[nz]) * 2
     Scales = np.ones_like(pAll)
     vAll = np.zeros_like(pAll)
-    s = 10
     # curr_filter = 1
     scales = {}
     for o in octave_values:
@@ -772,7 +774,7 @@ def mustache(c, chromosome, chromosome2, res, pval_weights, start, end, mask_siz
             locMaxC = locMaxN
 
     pFound = pAll != 2
-    if len(pFound) < 10000:
+    if len(pFound) < 10000 or not np.any(pFound):
         return []
 
     _, pCorrect, _, _ = multipletests(pAll[pFound], method='fdr_bh')
@@ -837,7 +839,7 @@ def mustache(c, chromosome, chromosome2, res, pval_weights, start, end, mask_siz
     label_matrix[x, y - 1] = 2
     label_matrix[x + 1, y - 1] = 2
     label_matrix[x - 1, y + 1] = 2
-    num_features = scipy_measurements.label(
+    num_features = ndimage_label(
         label_matrix, output=label_matrix, structure=np.ones((3, 3)))
 
     out = []
@@ -925,7 +927,7 @@ def regulator(f, norm_method, CHRM_SIZE, outdir, bed="",
                 #             
                 p = Process(target=process_block, args=(
                     i, start, end, overlap_size, cc, chromosome, chromosome2, res, pval_weights, distance_in_px,
-                    octave_values, o, st, pt))
+                    octave_values, o, st, pt, s))
                 p.start()
                 processes.append(p)
                 if len(processes) >= nprocesses or i == (len(start) - 1):
@@ -943,7 +945,7 @@ def regulator(f, norm_method, CHRM_SIZE, outdir, bed="",
 
 
 def process_block(i, start, end, overlap_size, cc, chromosome, chromosome2, res, pval_weights, distance_in_px,
-                  octave_values, o, st, pt):
+                  octave_values, o, st, pt, s=10):
     print("Starting block ", i + 1, "/", len(start), "...", sep='')
     if i == 0:
         mask_size = -1
@@ -953,7 +955,7 @@ def process_block(i, start, end, overlap_size, cc, chromosome, chromosome2, res,
         mask_size = overlap_size
     loops = mustache(
         cc, chromosome, chromosome2, res, pval_weights, start[i], end[i], mask_size, distance_in_px, octave_values, st,
-        pt)
+        pt, s=s)
     for loop in list(loops):
         if loop[0] >= start[i] + mask_size or loop[1] >= start[i] + mask_size:
             o.append([loop[0], loop[1], loop[2], loop[3]])
@@ -984,7 +986,7 @@ def main():
             CHR_COOL_FLAG = True
         elif f.endswith(".hic"):
             CHR_HIC_FLAG = True
-        elif len(args.chromosome > 1):
+        elif len(args.chromosome) > 1:
             print("Error: For this data type you should enter only one chromosome name.")
             return
         else:
@@ -1025,9 +1027,11 @@ def main():
             uri = '%s::/resolutions/%s' % (f, res)
             clr = cooler.Cooler(uri)
         for i, chrm in enumerate(clr.chromnames):
-            if clr.chromsizes[i] > 1000000:
+            if clr.chromsizes.iloc[i] > 1000000:
                 chr_list.append(chrm)
     elif CHR_HIC_FLAG:
+        if hicstraw is None:
+            raise ImportError("hicstraw is required to read .hic files. Install it with `pip install hic-straw`.")
         hic = hicstraw.HiCFile(f)
         chromosomes = hic.getChromosomes()
         chr_list = [chromosomes[i].name for i in range(1, len(chromosomes))]

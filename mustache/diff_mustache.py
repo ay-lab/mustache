@@ -11,15 +11,16 @@ from collections import defaultdict
 
 import pandas as pd
 import numpy as np
-import hicstraw
+try:
+    import hicstraw
+except ImportError:
+    hicstraw = None
 import cooler
 from mustache import kth_diag_indices, parseBP, read_bias, read_pd, read_hic_file, read_cooler, read_mcooler, get_diags, normalize_sparse, get_sep
 
 from scipy.stats import expon, norm
-from scipy.ndimage import gaussian_filter
-from scipy.ndimage.filters import maximum_filter
+from scipy.ndimage import gaussian_filter, maximum_filter, label as ndimage_label
 from scipy.signal import convolve2d
-import scipy.ndimage.measurements as scipy_measurements
 from scipy import sparse
 
 from statsmodels.stats.multitest import multipletests
@@ -539,7 +540,7 @@ def diff_mustache(c1, c2, chromosome,chromosome2, res, start, end, mask_size, di
         label_matrix[x, y-1] = 2
         label_matrix[x+1, y-1] = 2
         label_matrix[x-1, y+1] = 2
-        num_features = scipy_measurements.label(
+        num_features = ndimage_label(
             label_matrix, output=label_matrix, structure=np.ones((3, 3)))
         return label_matrix, num_features
 
@@ -744,7 +745,7 @@ def main():
             CHR_COOL_FLAG = True
         elif f1.endswith(".hic"):
             CHR_HIC_FLAG = True           
-        elif len(args.chromosome>1):
+        elif len(args.chromosome) > 1:
             print("Error: For this data type you should enter only one chromosome name.")
             return 
         else:
@@ -788,9 +789,11 @@ def main():
             uri = '%s::/resolutions/%s' % (f1, res)
             clr = cooler.Cooler(uri)
         for i, chrm in enumerate(clr.chromnames):
-            if clr.chromsizes[i]>1000000:
+            if clr.chromsizes.iloc[i] > 1000000:
                 chr_list.append(chrm)
     elif CHR_HIC_FLAG:
+        if hicstraw is None:
+            raise ImportError("hicstraw is required to read .hic files. Install it with `pip install hic-straw`.")
         hic = hicstraw.HiCFile(f1)
         chromosomes = hic.getChromosomes()
         chr_list = [chromosomes[i].name for i in range(1, len(chromosomes))]
